@@ -42,8 +42,6 @@ def add_buckling_boundary_conditions(cell, step_name,
     """Define the perturbation load and periodic buckling-mode space."""
     model = cell.model
     assembly = model.rootAssembly
-    cell_sets = cell.instance.sets
-
     # The stress-perturbation anchor follows the affine compression, whereas
     # the eigenmode anchor suppresses only the arbitrary rigid translation.
     anchor_region, anchor = cell.select_rigid_body_anchor()
@@ -59,22 +57,13 @@ def add_buckling_boundary_conditions(cell, step_name,
         region=anchor_region, amplitude=UNSET,
         u1=0.0, u2=0.0, u3=0.0, buckleCase=BUCKLING_MODES)
 
-    for secondary, primary in PERIODIC_PAIRS.items():
-        secondary_set = "NSET_" + secondary
-        primary_set = "NSET_" + primary
-        if primary_set not in cell_sets or secondary_set not in cell_sets:
-            continue
-
-        point_name = "REFERENCE_POINT_{}_{}".format(primary, secondary)
+    # The three shared reference points store the rows of the macroscopic
+    # displacement gradient. They generate the pre-buckling stress pattern
+    # but remain fixed in the homogeneous eigenmode problem.
+    for row in range(3):
+        point_name = "REFERENCE_POINT_MACRO_{}".format(row + 1)
         region = assembly.instances[point_name].sets["REFERENCE_POINT"]
-        x_primary = np.asarray(
-            cell_sets[primary_set].nodes[0].coordinates, dtype=float)
-        x_secondary = np.asarray(
-            cell_sets[secondary_set].nodes[0].coordinates, dtype=float)
-        displacement = compression_gradient.dot(x_secondary - x_primary)
-
-        # Reference-point translations generate the pre-buckling stress
-        # pattern but remain fixed in the homogeneous eigenmode problem.
+        displacement = compression_gradient[row]
         model.DisplacementBC(
             name="BUCKLE_STRESS_{}".format(point_name),
             createStepName=step_name, region=region, amplitude=UNSET,
