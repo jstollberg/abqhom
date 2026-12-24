@@ -735,13 +735,14 @@ class TestSectionRadius(AbaqusTestCase):
                                (area/np.pi)**0.5)
 
     def test_beam_section_is_integrated_during_analysis(self):
-        """By default the beam section is integrated during the analysis."""
+        """Check default integration and section Poisson's ratio."""
         unit = _build(lambda: fixtures.simple_cubic("P", 2.0))
         material = unit.model.Material(name="MAT")
         material.Elastic(table=[[1.0, 0.3]])
         unit.assign_beam_section("STRUTS", "MAT", 0.07)
         self.assertEqual(unit.model.sections["STRUTS"].integration,
                          DURING_ANALYSIS)
+        self.assertEqual(unit.model.sections["STRUTS"].poissonRatio, 0.0)
 
     def test_beam_section_can_be_pre_integrated(self):
         """pre_integrate=True pre-integrates the beam section."""
@@ -751,6 +752,15 @@ class TestSectionRadius(AbaqusTestCase):
         unit.assign_beam_section("STRUTS", "MAT", 0.07, pre_integrate=True)
         self.assertEqual(unit.model.sections["STRUTS"].integration,
                          BEFORE_ANALYSIS)
+
+    def test_beam_section_accepts_poisson_ratio(self):
+        """Pass the section Poisson's ratio independently of the material."""
+        unit = _build(lambda: fixtures.simple_cubic("BEAM_NU", 2.0))
+        material = unit.model.Material(name="MAT")
+        material.Elastic(table=[[1.0, 0.3]])
+        unit.assign_beam_section("STRUTS", "MAT", 0.07, poisson_ratio=0.2)
+        self.assertAlmostEqual(unit.model.sections["STRUTS"].poissonRatio,
+                               0.2)
 
 
 class TestShellSection(AbaqusTestCase):

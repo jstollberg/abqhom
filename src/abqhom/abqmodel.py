@@ -1128,7 +1128,7 @@ class AbaqusRVE(object):
         self._assign_general_section(element_set_name, element_set_name)
 
     def assign_beam_section(self, element_set_name, material_name, radius,
-                            pre_integrate=False):
+                            pre_integrate=False, poisson_ratio=0.0):
         """
         Assign a beam section with circular profile to an element set.
 
@@ -1148,6 +1148,10 @@ class AbaqusRVE(object):
         pre_integrate : bool, optional
             If True, pre-integrate the section stiffness before the analysis.
             Otherwise, integrate over the cross-section during the analysis.
+        poisson_ratio : float, optional
+            Effective section Poisson's ratio for cross-sectional area
+            changes under axial stretch in geometrically nonlinear analysis.
+            The default is 0.0.
 
         """
 
@@ -1156,7 +1160,8 @@ class AbaqusRVE(object):
         self.model.BeamSection(name=element_set_name,
                                integration=integration,
                                profile=element_set_name,
-                               material=material_name)
+                               material=material_name,
+                               poissonRatio=poisson_ratio)
         self._assign_general_section(element_set_name, element_set_name)
         self._assign_beam_section_orientation(element_set_name)
         self._section_radius[element_set_name] = radius
