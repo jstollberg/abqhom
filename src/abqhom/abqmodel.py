@@ -426,7 +426,7 @@ class AbaqusRVE(object):
         self._add_tabular_amplitude(time_history, value_history, name)
 
         # The unit concentrated-force value is scaled by the amplitude.
-        force = [0.0, 0.0, 0.0]
+        force = [UNSET, UNSET, UNSET]
         force[dof - 1] = 1.0
         self.model.ConcentratedForce(
             name=name, createStepName=step_name, region=region,
@@ -495,7 +495,7 @@ class AbaqusRVE(object):
             ])
         return np.asarray(components)
 
-    def _create_macroscopic_controls(self, basis, initialization_step):
+    def _create_macroscopic_controls(self, basis):
         """Create scalar control DOFs associated with tensor basis terms."""
 
         dim = 3 if self.model_dimension == THREE_D else 2
@@ -522,19 +522,6 @@ class AbaqusRVE(object):
                 "set": set_name,
             })
 
-        # Restrain translations left unused when the controls do not fill the
-        # final reference point.
-        remainder = len(controls) % dim
-        if remainder:
-            displacement = [UNSET, UNSET, UNSET]
-            for dof in range(remainder + 1, dim + 1):
-                displacement[dof - 1] = 0.0
-            self.model.DisplacementBC(
-                name="DIRICHLET_MACRO_UNUSED",
-                createStepName=initialization_step,
-                region=reference_points[-1][1],
-                u1=displacement[0], u2=displacement[1],
-                u3=displacement[2])
         return controls
 
     def _apply_macroscopic_gradient_history(self, controls, time_history,
@@ -551,10 +538,10 @@ class AbaqusRVE(object):
                 time_history, component_history[:, index],
                 control["region"], initialization_step, name, control["dof"])
 
-    def _add_periodic_anchor(self, controls, fixed_node):
+    def _add_periodic_anchor(self, controls, fixed_node, initialization_step):
         """Set the displacement fluctuation to zero at the anchor node."""
 
-        _, anchor_node = self.select_rigid_body_anchor(fixed_node)
+        anchor_region, anchor_node = self.select_rigid_body_anchor(fixed_node)
         set_name = "NSET_PERIODIC_ANCHOR_{}".format(anchor_node.label)
         if set_name not in self.part.sets:
             self.part.SetFromNodeLabels(
@@ -573,8 +560,20 @@ class AbaqusRVE(object):
                 if coefficient != 0.0:
                     terms.append(
                         [coefficient, control["set"], control["dof"]])
-            self.model.Equation(
-                name="PBC_ANCHOR_{}".format(row + 1), terms=terms)
+            name = "PBC_ANCHOR_{}".format(row + 1)
+            if len(terms) > 1:
+                self.model.Equation(name=name, terms=terms)
+            else:
+                # If the affine anchor displacement is identically zero,
+                # Abaqus would reject the resulting single-term equation.
+                displacement = [UNSET, UNSET, UNSET]
+                displacement[row] = 0.0
+                self.model.DisplacementBC(
+                    name="DIRICHLET_" + name,
+                    createStepName=initialization_step,
+                    region=anchor_region,
+                    u1=displacement[0], u2=displacement[1],
+                    u3=displacement[2])
 
     def _add_periodic_translations(self, controls):
         """Couple periodic translations to shared macroscopic controls."""
@@ -621,9 +620,8 @@ class AbaqusRVE(object):
         if not self.periodic_mesh:
             raise RuntimeError("The mesh is not suitable for periodic BCs.")
 
-        controls = self._create_macroscopic_controls(
-            basis, initialization_step)
-        self._add_periodic_anchor(controls, fixed_node)
+        controls = self._create_macroscopic_controls(basis)
+        self._add_periodic_anchor(controls, fixed_node, initialization_step)
         self._add_periodic_translations(controls)
         self._periodic_boundary_rotations()
         return controls
@@ -710,8 +708,7 @@ class AbaqusRVE(object):
         dim = 3 if self.model_dimension == THREE_D else 2
 
         basis = self._macroscopic_gradient_basis()
-        controls = self._create_macroscopic_controls(
-            basis, initialization_step)
+        controls = self._create_macroscopic_controls(basis)
 
         # Prescribe the same macroscopic controls used by periodic
         # displacement loading. Sharing this representation also provides a

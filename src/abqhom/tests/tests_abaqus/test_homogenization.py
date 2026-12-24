@@ -338,6 +338,103 @@ class TestContinuum(AbaqusTestCase):
             deformation_gradient, np.eye(3) + expected_strain,
             rtol=1.0e-5, atol=1.0e-8)
 
+    def test_planar_stress_control_recovers_plane_strain_compliance(self):
+        """Planar stress control recovers plane-strain compliance."""
+        E, nu = 100.0, 0.3
+        normal_stress, transverse_stress, shear_stress = 1.0, 0.25, 0.4
+        fixtures.discrete_periodic_square("CBS2D", size=1.0)
+        rve = GmshRVE.read_from_mesh("CBS2D")
+
+        unit = AbaqusRVE(rve)
+        _elastic(unit, "M", E, nu)
+        unit.assign_solid_section("SOLID", "M")
+        unit.model.StaticStep(name="LOAD", previous="Initial", nlgeom=OFF)
+
+        def stress_history(time):
+            """Return ramped in-plane normal and shear stresses."""
+            stress = np.zeros((3, 3))
+            stress[0, 0] = time*normal_stress
+            stress[1, 1] = time*transverse_stress
+            stress[0, 1] = stress[1, 0] = time*shear_stress
+            return stress
+
+        history = LoadHistory(np.array([0.0, 1.0]), stress_history)
+        unit.apply_periodic_traction_bc("LOAD", history)
+        unit.run_analysis(field_outputs=["U"])
+
+        stress = unit.average_stress("LOAD")
+        deformation_gradient = unit.average_deformation_gradient("LOAD")
+        expected_stress = stress_history(1.0)[:2, :2]
+        expected_strain = np.zeros((2, 2))
+        factor = (1.0 + nu)/E
+        expected_strain[0, 0] = factor*(
+            (1.0 - nu)*normal_stress - nu*transverse_stress)
+        expected_strain[1, 1] = factor*(
+            (1.0 - nu)*transverse_stress - nu*normal_stress)
+        shear_modulus = E/(2.0*(1.0 + nu))
+        expected_strain[0, 1] = expected_strain[1, 0] = (
+            shear_stress/(2.0*shear_modulus))
+
+        np.testing.assert_allclose(
+            stress, expected_stress, rtol=1.0e-5, atol=1.0e-8)
+        np.testing.assert_allclose(
+            deformation_gradient, np.eye(2) + expected_strain,
+            rtol=1.0e-5, atol=1.0e-8)
+
+    def test_planar_finite_strain_stress_control_recovers_deformation(self):
+        """Planar nominal-stress control inverts a finite deformation."""
+        fixtures.discrete_periodic_square("CBS2D_NL", size=1.0)
+        rve = GmshRVE.read_from_mesh("CBS2D_NL")
+
+        unit = AbaqusRVE(rve)
+        shear_modulus, bulk_modulus = 1.0, 10.0
+        material = unit.model.Material(name="M")
+        material.Hyperelastic(
+            materialType=ISOTROPIC,
+            table=((0.5*shear_modulus, 2.0/bulk_modulus),),
+            testData=OFF, type=NEO_HOOKE,
+            volumetricResponse=VOLUMETRIC_DATA)
+        unit.assign_solid_section("SOLID", "M")
+        unit.model.StaticStep(
+            name="LOAD", previous="Initial", nlgeom=ON,
+            initialInc=0.1, minInc=0.01, maxInc=0.1)
+
+        target_gradient = np.array([[0.05, 0.03, 0.0],
+                                    [0.0, -0.02, 0.0],
+                                    [0.0, 0.0, 0.0]])
+
+        def gradient_history(time):
+            """Return the ramped macroscopic displacement gradient."""
+            return time*target_gradient
+
+        history = LoadHistory(np.array([0.0, 1.0]), gradient_history)
+        unit.apply_periodic_displacement_bc("LOAD", history)
+        unit.run_analysis(field_outputs=["U"])
+
+        target_stress = unit.average_stress("LOAD")
+        target_deformation = unit.average_deformation_gradient("LOAD")
+        np.testing.assert_allclose(
+            target_deformation, np.eye(2) + target_gradient[:2, :2],
+            rtol=1.0e-6, atol=1.0e-8)
+
+        def stress_history(time):
+            """Return the ramped effective first Piola--Kirchhoff stress."""
+            stress = np.zeros((3, 3))
+            stress[:2, :2] = time*target_stress
+            return stress
+
+        history = LoadHistory(np.array([0.0, 1.0]), stress_history)
+        unit.apply_periodic_traction_bc("LOAD", history)
+        unit.run_analysis(field_outputs=["U"])
+
+        recovered_stress = unit.average_stress("LOAD")
+        recovered_deformation = unit.average_deformation_gradient("LOAD")
+        np.testing.assert_allclose(
+            recovered_stress, target_stress, rtol=1.0e-5, atol=1.0e-7)
+        np.testing.assert_allclose(
+            recovered_deformation, target_deformation,
+            rtol=1.0e-5, atol=1.0e-7)
+
     def test_homogeneous_cube_recovers_material(self):
         """A homogeneous continuum RVE homogenizes to the material itself."""
         E, nu, L = 100.0, 0.3, 1.0

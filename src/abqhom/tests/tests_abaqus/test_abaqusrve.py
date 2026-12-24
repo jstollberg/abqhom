@@ -670,8 +670,6 @@ class TestPeriodicBoundaryConditions(AbaqusTestCase):
         self.assertTrue(any(
             name.startswith("PBC_")
             for name in unit.model.constraints.keys()))
-        self.assertIn(
-            "DIRICHLET_MACRO_UNUSED", unit.model.boundaryConditions.keys())
 
     def test_planar_finite_strain_traction_bc_fixes_rotation(self):
         """Planar finite-strain tractions use an upper-triangular basis."""
