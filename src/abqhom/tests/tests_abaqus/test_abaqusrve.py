@@ -184,8 +184,8 @@ class TestAnalysisExecution(AbaqusTestCase):
         finally:
             abqmodel.mdb = original_mdb
 
-    def test_run_analysis_accepts_legacy_missing_job_status(self):
-        """A missing job status is accepted for legacy Abaqus releases."""
+    def test_run_analysis_accepts_missing_job_status(self):
+        """Abaqus may leave the job status unset after a successful run."""
         self._run_with_status(None)
 
     def test_run_analysis_rejects_unsuccessful_job_status(self):

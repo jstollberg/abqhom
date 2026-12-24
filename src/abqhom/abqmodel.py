@@ -1318,6 +1318,7 @@ class AbaqusRVE(object):
         mdb.jobs[job_name].submit()
         mdb.jobs[job_name].waitForCompletion()
         status = mdb.jobs[job_name].status
+        # Abaqus may leave the job status unset even after a successful run.
         if status not in (None, COMPLETED):
             raise RuntimeError(
                 "Abaqus job '{}' ended with status {}. See the job files "
